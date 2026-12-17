@@ -8,9 +8,12 @@ using ModelContextProtocol;
 
 namespace ScreepsMcp.Screeps;
 
-/// <summary>The 13 operations of the original server. Results are plain objects serialized by callers.</summary>
+/// <summary>Screeps operations exposed as MCP tools (and REST endpoints on the HTTP branch).</summary>
 public sealed class ScreepsService
 {
+    private static readonly Regex RoomNamePattern = new(@"^[WE]\d+[NS]\d+$", RegexOptions.Compiled);
+    private static readonly int[] StatIntervals = [8, 180, 1440];
+
     private readonly ScreepsApiClient api;
     private readonly ConsoleBuffer buffer;
 
@@ -22,81 +25,124 @@ public sealed class ScreepsService
 
     private ScreepsOptions Options => api.Options;
 
-    public async Task<object> UploadCodeAsync(string mainJsPath, string? branch, CancellationToken ct = default)
+    private string ShardOrDefault(string? shard) => Uri.EscapeDataString(string.IsNullOrEmpty(shard) ? Options.Shard : shard);
+
+    private static void ValidateRoomName(string room)
     {
-        if (!File.Exists(mainJsPath))
-            throw new McpException($"File not found: {mainJsPath}");
-        var content = await File.ReadAllTextAsync(mainJsPath, ct);
-        var (status, body) = await api.PostAsync("api/user/code",
-            new { branch = string.IsNullOrEmpty(branch) ? Options.Branch : branch, modules = new { main = content } }, ct);
-        ScreepsApiClient.EnsureSuccess(status, body);
-        var ok = body?["ok"] is not null && body["ok"]!.ToString() is "1" or "true";
+        if (!RoomNamePattern.IsMatch(room))
+            throw new McpException($"Invalid room name '{room}'. Expected a name like 'W1N1'.");
+    }
+
+    private static void ValidateInterval(int interval)
+    {
+        if (!StatIntervals.Contains(interval))
+            throw new McpException("interval must be 8 (hour), 180 (day) or 1440 (week).");
+    }
+
+    // ---- Code ----
+
+    /// <summary>Uploads one file as module "main", or every .js/.wasm file of a directory (module name = relative path without extension).</summary>
+    public async Task<object> UploadCodeAsync(string? mainJsPath, string? directory, string? branch, CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(mainJsPath) == string.IsNullOrEmpty(directory))
+            throw new McpException("Provide exactly one of mainJsPath or directory.");
+
+        var modules = new Dictionary<string, object>();
+        if (!string.IsNullOrEmpty(mainJsPath))
+        {
+            if (!File.Exists(mainJsPath))
+                throw new McpException($"File not found: {mainJsPath}");
+            modules["main"] = await File.ReadAllTextAsync(mainJsPath, ct);
+        }
+        else
+        {
+            if (!Directory.Exists(directory))
+                throw new McpException($"Directory not found: {directory}");
+            var files = Directory.EnumerateFiles(directory!, "*.*", SearchOption.AllDirectories)
+                .Where(f => f.EndsWith(".js", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".wasm", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (files.Count == 0)
+                throw new McpException($"No .js or .wasm files found in {directory}");
+            foreach (var file in files)
+            {
+                var name = Path.ChangeExtension(Path.GetRelativePath(directory!, file), null).Replace('\\', '/');
+                modules[name] = file.EndsWith(".wasm", StringComparison.OrdinalIgnoreCase)
+                    ? new { binary = Convert.ToBase64String(await File.ReadAllBytesAsync(file, ct)) }
+                    : await File.ReadAllTextAsync(file, ct);
+            }
+        }
+
+        var body = await api.PostJsonAsync("api/user/code",
+            new { branch = string.IsNullOrEmpty(branch) ? Options.Branch : branch, modules }, ct);
+        var ok = body?["ok"]?.ToString() is "1" or "true" or "True";
         return new
         {
-            success = status == HttpStatusCode.OK,
-            statusCode = (int)status,
+            success = ok,
             message = ok ? "Code uploaded successfully" : "Upload failed",
+            modules = modules.Keys.ToList(),
             data = body
         };
     }
 
-    public async Task<object> GetConsoleAsync(bool clearBuffer = false, CancellationToken ct = default)
-    {
-        if (buffer.Connected)
-        {
-            if (clearBuffer) buffer.Clear();
-            var (logs, results) = buffer.Snapshot();
-            return new
-            {
-                logs, results,
-                count = logs.Length,
-                error = (string?)null,
-                available = true,
-                source = "websocket",
-                connectionStatus = buffer.Status,
-                note = "Real-time console logs via WebSocket"
-            };
-        }
+    // ---- Console ----
 
-        // Fallback to HTTP (likely 404, as in the original).
-        var (status, body) = await api.GetAsync("api/user/console", ct);
-        if (status == HttpStatusCode.NotFound)
+    public object GetConsole(bool clearBuffer = false)
+    {
+        if (!buffer.Connected)
             return new
             {
-                logs = Array.Empty<object>(), results = Array.Empty<object>(),
+                logs = Array.Empty<object>(),
+                results = Array.Empty<object>(),
                 error = "Console logs not available. WebSocket not connected.",
                 available = false,
-                note = "WebSocket connection needed for console logs. Check server startup logs."
+                note = "Console logs are only available over the WebSocket (requires SCREEPS_TOKEN or sign-in)."
             };
-        ScreepsApiClient.EnsureSuccess(status, body);
+
+        if (clearBuffer) buffer.Clear();
+        var (logs, results) = buffer.Snapshot();
         return new
         {
-            logs = body?["log"] ?? body?["logs"] ?? new JsonArray(),
-            results = body?["results"] ?? new JsonArray(),
-            error = body?["error"],
+            logs,
+            results,
+            count = logs.Length,
+            errors = buffer.Errors(),
             available = true,
-            source = "http"
+            connectionStatus = buffer.Status
         };
     }
 
-    public async Task<ExecResult> ExecuteCommandAsync(string command, CancellationToken ct = default)
+    public sealed record ExecResult(bool Success, string Command, string? Error, string? Note, IReadOnlyList<JsonNode?> Results);
+
+    /// <summary>Sends an expression to the console. The result arrives over the WebSocket on the next tick; waits up to waitSeconds for it.</summary>
+    public async Task<ExecResult> ExecuteCommandAsync(string command, string? shard = null, int waitSeconds = 5, CancellationToken ct = default)
     {
-        var (status, body) = await api.PostAsync("api/user/console", new { expression = command, shard = Options.Shard }, ct);
+        var version = buffer.ResultsVersion;
+        var (status, body) = await api.PostAsync("api/user/console",
+            new { expression = command, shard = string.IsNullOrEmpty(shard) ? Options.Shard : shard }, ct);
         if (status == HttpStatusCode.NotFound)
-            return new ExecResult(false, null, command,
-                "Console command endpoint not available. Your bot may need to be active in-game.", null);
+            return new ExecResult(false, command,
+                "Console command endpoint not available. Your bot may need to be active in-game.", null, []);
         ScreepsApiClient.EnsureSuccess(status, body);
-        return new ExecResult(status == HttpStatusCode.OK, body, command, null,
-            "Command sent successfully. Results will appear in next game tick. Use get_console to retrieve results.");
+
+        if (waitSeconds > 0 && buffer.Connected)
+        {
+            var results = await buffer.WaitForResultsAsync(version, TimeSpan.FromSeconds(waitSeconds), ct);
+            if (results.Length > 0)
+                return new ExecResult(true, command, null, "Command executed.", results);
+        }
+        return new ExecResult(true, command, null,
+            buffer.Connected
+                ? "Command sent; no result arrived in time. Use get_console to retrieve it later."
+                : "Command sent. The result is only readable over the WebSocket, which is not connected.",
+            []);
     }
 
-    public sealed record ExecResult(bool Success, JsonNode? Result, string Command, string? Error, string? Note);
+    // ---- Memory ----
 
-    public async Task<object> GetMemoryAsync(string path = "", CancellationToken ct = default)
+    public async Task<object> GetMemoryAsync(string path = "", string? shard = null, CancellationToken ct = default)
     {
-        var url = $"api/user/memory?shard={Uri.EscapeDataString(Options.Shard)}" + (path.Length > 0 ? $"&path={Uri.EscapeDataString(path)}" : "");
-        var (status, body) = await api.GetAsync(url, ct);
-        ScreepsApiClient.EnsureSuccess(status, body);
+        var url = $"api/user/memory?shard={ShardOrDefault(shard)}" + (path.Length > 0 ? $"&path={Uri.EscapeDataString(path)}" : "");
+        var body = await api.GetJsonAsync(url, ct);
         return new { data = DecodeMemory(body?["data"]), tick = body?["tick"] };
     }
 
@@ -107,57 +153,121 @@ public sealed class ScreepsService
         if (data is not JsonValue v || !v.TryGetValue<string>(out var s)) return data.DeepClone();
         if (s.StartsWith("gz:", StringComparison.Ordinal))
         {
-            using var gz = new ZLibStream(new MemoryStream(Convert.FromBase64String(s[3..])), CompressionMode.Decompress);
-            using var reader = new StreamReader(gz, Encoding.UTF8);
+            using var z = new ZLibStream(new MemoryStream(Convert.FromBase64String(s[3..])), CompressionMode.Decompress);
+            using var reader = new StreamReader(z, Encoding.UTF8);
             s = reader.ReadToEnd();
         }
         return JsonNode.Parse(s);
     }
 
-    public async Task<object> SetMemoryAsync(string path, string jsonValue, CancellationToken ct = default)
+    public async Task<object> SetMemoryAsync(string path, string jsonValue, string? shard = null, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(path))
             throw new McpException("path is required (an empty path would overwrite all of Memory)");
         JsonNode? value;
-        try { value = JsonNode.Parse(jsonValue); } // validates, like JSON.parse in the original
+        try { value = JsonNode.Parse(jsonValue); }
         catch (JsonException ex) { throw new McpException($"value is not valid JSON: {ex.Message}"); }
-        // The API takes the value as JSON (not a pre-stringified string, as the original sent).
-        var (status, body) = await api.PostAsync("api/user/memory", new { path, value, shard = Options.Shard }, ct);
-        ScreepsApiClient.EnsureSuccess(status, body);
-        return new { success = status == HttpStatusCode.OK, result = body };
+        var body = await api.PostJsonAsync("api/user/memory",
+            new { path, value, shard = string.IsNullOrEmpty(shard) ? Options.Shard : shard }, ct);
+        return new { success = true, result = body };
     }
 
-    private static readonly Regex RoomNamePattern = new(@"^[WE]\d+[NS]\d+$", RegexOptions.Compiled);
-
-    private static void ValidateRoomName(string room)
+    public async Task<object> GetMemorySegmentAsync(int segment, string? shard = null, CancellationToken ct = default)
     {
-        if (!RoomNamePattern.IsMatch(room))
-            throw new McpException($"Invalid room name '{room}'. Expected a name like 'W1N1'.");
+        ValidateSegment(segment);
+        var body = await api.GetJsonAsync($"api/user/memory-segment?segment={segment}&shard={ShardOrDefault(shard)}", ct);
+        return new { segment, data = body?["data"] };
     }
+
+    public async Task<object> SetMemorySegmentAsync(int segment, string data, string? shard = null, CancellationToken ct = default)
+    {
+        ValidateSegment(segment);
+        var body = await api.PostJsonAsync("api/user/memory-segment",
+            new { segment, data, shard = string.IsNullOrEmpty(shard) ? Options.Shard : shard }, ct);
+        return new { success = true, result = body };
+    }
+
+    private static void ValidateSegment(int segment)
+    {
+        if (segment is < 0 or > 99) throw new McpException("segment must be between 0 and 99.");
+    }
+
+    // ---- Branches ----
+
+    public async Task<JsonNode?> ListBranchesAsync(CancellationToken ct = default) =>
+        await api.GetJsonAsync("api/user/branches", ct);
+
+    public async Task<JsonNode?> SetActiveBranchAsync(string branch, string activeName = "activeWorld", CancellationToken ct = default)
+    {
+        if (activeName is not ("activeWorld" or "activeSim"))
+            throw new McpException("activeName must be 'activeWorld' or 'activeSim'.");
+        return await api.PostJsonAsync("api/user/set-active-branch", new { branch, activeName }, ct);
+    }
+
+    public async Task<JsonNode?> CloneBranchAsync(string branch, string newName, CancellationToken ct = default) =>
+        await api.PostJsonAsync("api/user/clone-branch", new { branch, newName }, ct);
+
+    public async Task<JsonNode?> DeleteBranchAsync(string branch, CancellationToken ct = default) =>
+        await api.PostJsonAsync("api/user/delete-branch", new { branch }, ct);
+
+    // ---- Rooms and world ----
 
     public async Task<JsonNode?> GetRoomTerrainAsync(string room, bool encoded = false, string? shard = null, CancellationToken ct = default)
     {
         ValidateRoomName(room);
-        var url = $"api/game/room-terrain?room={Uri.EscapeDataString(room)}&shard={Uri.EscapeDataString(shard ?? Options.Shard)}{(encoded ? "&encoded=1" : "")}";
-        var (status, body) = await api.GetAsync(url, ct);
-        ScreepsApiClient.EnsureSuccess(status, body);
-        return body;
+        return await api.GetJsonAsync(
+            $"api/game/room-terrain?room={Uri.EscapeDataString(room)}&shard={ShardOrDefault(shard)}{(encoded ? "&encoded=1" : "")}", ct);
     }
 
     public async Task<JsonNode?> GetRoomStatusAsync(string room, string? shard = null, CancellationToken ct = default)
     {
         ValidateRoomName(room);
-        var (status, body) = await api.GetAsync(
-            $"api/game/room-status?room={Uri.EscapeDataString(room)}&shard={Uri.EscapeDataString(shard ?? Options.Shard)}", ct);
-        ScreepsApiClient.EnsureSuccess(status, body);
-        return body;
+        return await api.GetJsonAsync($"api/game/room-status?room={Uri.EscapeDataString(room)}&shard={ShardOrDefault(shard)}", ct);
     }
+
+    /// <summary>Real room objects from the API (works without a running bot).</summary>
+    public async Task<JsonNode?> GetRoomObjectsAsync(string room, string? shard = null, CancellationToken ct = default)
+    {
+        ValidateRoomName(room);
+        return await api.GetJsonAsync($"api/game/room-objects?room={Uri.EscapeDataString(room)}&shard={ShardOrDefault(shard)}", ct);
+    }
+
+    public async Task<JsonNode?> GetRoomOverviewAsync(string room, int interval = 8, string? shard = null, CancellationToken ct = default)
+    {
+        ValidateRoomName(room);
+        ValidateInterval(interval);
+        return await api.GetJsonAsync(
+            $"api/game/room-overview?room={Uri.EscapeDataString(room)}&interval={interval}&shard={ShardOrDefault(shard)}", ct);
+    }
+
+    public async Task<JsonNode?> GetMapStatsAsync(string[] rooms, string statName = "owner0", string? shard = null, CancellationToken ct = default)
+    {
+        if (rooms.Length == 0) throw new McpException("rooms must contain at least one room name.");
+        foreach (var room in rooms) ValidateRoomName(room);
+        return await api.PostJsonAsync("api/game/map-stats",
+            new { rooms, statName, shard = string.IsNullOrEmpty(shard) ? Options.Shard : shard }, ct);
+    }
+
+    public async Task<JsonNode?> GetWorldSizeAsync(string? shard = null, CancellationToken ct = default) =>
+        await api.GetJsonAsync($"api/game/world-size?shard={ShardOrDefault(shard)}", ct);
+
+    public async Task<JsonNode?> GetShardsInfoAsync(CancellationToken ct = default) =>
+        await api.GetJsonAsync("api/game/shards/info", ct);
+
+    public async Task<object> GetGameTimeAsync(string? shard = null, CancellationToken ct = default)
+    {
+        var (status, body) = await api.GetAsync($"api/game/time?shard={ShardOrDefault(shard)}", ct);
+        if (body?["error"]?.ToString() == "invalid shard")
+            throw new McpException("Game time requires a valid shard name, for example \"shard0\", \"shard1\" or \"shard2\".");
+        ScreepsApiClient.EnsureSuccess(status, body);
+        return new { time = body?["time"], shard = string.IsNullOrEmpty(shard) ? Options.Shard : shard };
+    }
+
+    // ---- User ----
 
     public async Task<object> GetUserInfoAsync(CancellationToken ct = default)
     {
-        var (status, body) = await api.GetAsync("api/auth/me", ct);
-        ScreepsApiClient.EnsureSuccess(status, body);
-        var d = body ?? new JsonObject();
+        var d = await api.GetJsonAsync("api/auth/me", ct) ?? new JsonObject();
         double? gcl = d["gcl"] is JsonValue g && g.TryGetValue<double>(out var gd) ? gd : null;
         return new
         {
@@ -179,43 +289,34 @@ public sealed class ScreepsService
         };
     }
 
-    public async Task<object> GetGameTimeAsync(string? shard = null, CancellationToken ct = default)
+    public async Task<JsonNode?> GetUserOverviewAsync(int interval = 8, string statName = "energyControl", CancellationToken ct = default)
     {
-        shard ??= Options.Shard;
-        var (status, body) = await api.GetAsync($"api/game/time?shard={Uri.EscapeDataString(shard)}", ct);
-        if (body?["error"]?.ToString() == "invalid shard")
-            return new
-            {
-                error = "Game time requires a valid shard name. Try \"shard0\", \"shard1\", or \"shard2\".",
-                note = "You may need an active game session to get game time.",
-                shard
-            };
-        ScreepsApiClient.EnsureSuccess(status, body);
-        return new { time = body?["time"], tick = body?["time"], shard };
+        ValidateInterval(interval);
+        return await api.GetJsonAsync($"api/user/overview?interval={interval}&statName={Uri.EscapeDataString(statName)}", ct);
     }
 
-    public Task<ExecResult> GetRoomObjectsAsync(string room, CancellationToken ct = default)
+    public async Task<JsonNode?> GetUserStatsAsync(int interval = 8, CancellationToken ct = default)
     {
-        ValidateRoomName(room);
-        var r = JsonSerializer.Serialize(room); // safe JS string literal (original interpolated raw)
-        var cmd = $$"""
-            JSON.stringify({
-              structures: (Game.rooms[{{r}}]?.find(FIND_STRUCTURES) || []).length,
-              creeps: (Game.rooms[{{r}}]?.find(FIND_MY_CREEPS) || []).length,
-              hostiles: (Game.rooms[{{r}}]?.find(FIND_HOSTILE_CREEPS) || []).length,
-              energy: Game.rooms[{{r}}]?.energyAvailable,
-              controller: {
-                level: Game.rooms[{{r}}]?.controller?.level,
-                progress: Game.rooms[{{r}}]?.controller?.progress,
-                progressTotal: Game.rooms[{{r}}]?.controller?.progressTotal
-              }
-            })
-            """;
-        return ExecuteCommandAsync(cmd, ct);
+        ValidateInterval(interval);
+        var me = await api.GetJsonAsync("api/auth/me", ct);
+        var id = me?["_id"]?.ToString() ?? throw new McpException("Could not determine user id.");
+        return await api.GetJsonAsync($"api/user/stats?id={Uri.EscapeDataString(id)}&interval={interval}", ct);
     }
 
-    public Task<ExecResult> AnalyzePerformanceAsync(CancellationToken ct = default) =>
-        ExecuteCommandAsync("""
+    /// <summary>Shows what the configured token is allowed to do (permissions and rate limits).</summary>
+    public async Task<JsonNode?> GetTokenInfoAsync(CancellationToken ct = default)
+    {
+        var token = api.CurrentToken ?? throw new McpException("No token available. Set SCREEPS_TOKEN.");
+        return await api.GetJsonAsync($"api/auth/query-token?token={Uri.EscapeDataString(token)}", ct);
+    }
+
+    // ---- Diagnostics ----
+
+    public sealed record PerformanceResult(ExecResult Command, JsonNode? Data, object? LastTick);
+
+    public async Task<PerformanceResult> AnalyzePerformanceAsync(CancellationToken ct = default)
+    {
+        var exec = await ExecuteCommandAsync("""
             JSON.stringify({
               cpu: { bucket: Game.cpu.bucket, limit: Game.cpu.limit, tickLimit: Game.cpu.tickLimit, used: Game.cpu.getUsed() },
               gcl: { level: Game.gcl.level, progress: Game.gcl.progress, progressTotal: Game.gcl.progressTotal },
@@ -223,67 +324,80 @@ public sealed class ScreepsService
               creeps: Object.keys(Game.creeps).length,
               time: Game.time
             })
-            """, ct);
+            """, null, 5, ct);
+
+        JsonNode? data = null;
+        try
+        {
+            if (exec.Results.Count > 0 && exec.Results[0]?.ToString() is { } raw)
+                data = JsonNode.Parse(raw);
+        }
+        catch (JsonException) { /* leave data null; the raw result is still returned */ }
+
+        var cpu = buffer.LastCpu;
+        return new PerformanceResult(exec, data,
+            cpu is null ? null : new { cpuUsed = cpu.Cpu, memoryBytes = cpu.Memory, receivedAtUtc = cpu.ReceivedAtUtc });
+    }
 
     public sealed record ErrorCheck(bool HasErrors, int ErrorCount, IReadOnlyList<JsonNode?> Errors, IReadOnlyList<JsonNode?> AllLogs, string? Note);
 
-    public Task<ErrorCheck> CheckForErrorsAsync(CancellationToken ct = default)
+    public ErrorCheck CheckForErrors()
     {
-        var (logs, _) = buffer.Snapshot();
         if (!buffer.Connected)
-            return Task.FromResult(new ErrorCheck(false, 0, [], [],
-                "Console logs not available via HTTP API. Bot appears to be functioning normally based on authentication."));
-        var errors = logs.Where(l =>
-        {
-            var t = (l is JsonValue v && v.TryGetValue<string>(out var s) ? s : l?.ToJsonString() ?? "").ToLowerInvariant();
-            return t.Contains("error") || t.Contains("exception") || t.Contains("undefined");
-        }).ToList();
-        return Task.FromResult(new ErrorCheck(errors.Count > 0, errors.Count, errors, logs, null));
+            return new ErrorCheck(false, 0, [], [],
+                "Console logs not available (WebSocket not connected), so errors cannot be checked.");
+
+        var (logs, _) = buffer.Snapshot();
+        var errors = logs
+            .Where(l =>
+            {
+                var text = (l is JsonValue v && v.TryGetValue<string>(out var s) ? s : l?.ToJsonString() ?? "").ToLowerInvariant();
+                return text.Contains("error") || text.Contains("exception");
+            })
+            .Concat(buffer.Errors().Select(e => (JsonNode?)JsonValue.Create(e)))
+            .ToList();
+        return new ErrorCheck(errors.Count > 0, errors.Count, errors, logs, null);
     }
 
     public async Task<object> TroubleshootBotAsync(CancellationToken ct = default)
     {
-        try
+        var performanceTask = AnalyzePerformanceAsync(ct);
+        var memoryTask = GetMemoryAsync("", null, ct);
+        var userTask = GetUserInfoAsync(ct);
+        await Task.WhenAll(performanceTask, memoryTask, userTask);
+
+        var performance = performanceTask.Result;
+        var errors = CheckForErrors();
+        return new
         {
-            var perfT = AnalyzePerformanceAsync(ct);
-            var errT = CheckForErrorsAsync(ct);
-            var memT = GetMemoryAsync("", ct);
-            var userT = GetUserInfoAsync(ct);
-            await Task.WhenAll(perfT, errT, memT, userT);
-            var perf = perfT.Result;
-            var errors = errT.Result;
-            var memoryJson = JsonSerializer.Serialize(memT.Result);
-            return new
-            {
-                timestamp = DateTime.UtcNow.ToString("O"),
-                user = userT.Result,
-                performance = perf.Result,
-                errors,
-                memorySize = memoryJson.Length, // GUESS: original measured JSON.stringify(memory.data).length
-                recommendations = Recommend(perf, errors)
-            };
-        }
-        catch (Exception ex)
-        {
-            return new { error = ex.Message, troubleshootingFailed = true };
-        }
+            timestamp = DateTime.UtcNow.ToString("O"),
+            user = userTask.Result,
+            performance,
+            errors,
+            memorySize = JsonSerializer.Serialize(memoryTask.Result).Length,
+            recommendations = Recommend(performance, errors)
+        };
     }
 
-    private static List<string> Recommend(ExecResult perf, ErrorCheck errors)
+    private static List<string> Recommend(PerformanceResult performance, ErrorCheck errors)
     {
-        var r = new List<string>();
-        try
+        var recommendations = new List<string>();
+        var data = performance.Data;
+        if (data is null)
         {
-            var raw = perf.Result?["result"]?.ToString() ?? throw new InvalidOperationException();
-            var data = JsonNode.Parse(raw)!;
-            var bucket = data["cpu"]?["bucket"]?.GetValue<double>();
-            if (bucket < 1000) r.Add("WARNING: CPU bucket is low. Consider optimizing your code or reducing operations.");
-            if (bucket < 100) r.Add("CRITICAL: CPU bucket critically low! Bot may stop functioning.");
-            if (errors.HasErrors) r.Add($"Found {errors.ErrorCount} error(s) in console logs. Check error details.");
-            if (data["creeps"]?.GetValue<double>() == 0) r.Add("WARNING: No creeps found. Check spawn logic.");
+            recommendations.Add("Unable to read performance data (the bot may not be running, or the WebSocket is not connected).");
         }
-        catch { r.Add("Unable to parse performance data"); }
-        if (r.Count == 0) r.Add("Bot appears healthy.");
-        return r;
+        else
+        {
+            var bucket = data["cpu"]?["bucket"]?.GetValue<double>();
+            if (bucket < 1000) recommendations.Add("WARNING: CPU bucket is low. Consider optimizing your code or reducing operations.");
+            if (bucket < 100) recommendations.Add("CRITICAL: CPU bucket critically low! Bot may stop functioning.");
+            if (data["creeps"]?.GetValue<double>() == 0) recommendations.Add("WARNING: No creeps found. Check spawn logic.");
+        }
+        if (errors.HasErrors)
+            recommendations.Add($"Found {errors.ErrorCount} error(s) in console logs. Check error details.");
+        if (recommendations.Count == 0)
+            recommendations.Add("Bot appears healthy.");
+        return recommendations;
     }
 }
