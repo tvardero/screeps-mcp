@@ -77,7 +77,7 @@ public sealed class ScreepsService
 
     public async Task<ExecResult> ExecuteCommandAsync(string command, CancellationToken ct = default)
     {
-        var (status, body) = await api.PostAsync("api/user/console", new { expression = command, shard = Options.DefaultShard }, ct);
+        var (status, body) = await api.PostAsync("api/user/console", new { expression = command, shard = Options.Shard }, ct);
         if (status == HttpStatusCode.NotFound)
             return new ExecResult(false, null, command,
                 "Console command endpoint not available. Your bot may need to be active in-game.", null);
@@ -90,7 +90,7 @@ public sealed class ScreepsService
 
     public async Task<object> GetMemoryAsync(string path = "", CancellationToken ct = default)
     {
-        var url = $"api/user/memory?shard={Uri.EscapeDataString(Options.DefaultShard)}" + (path.Length > 0 ? $"&path={Uri.EscapeDataString(path)}" : "");
+        var url = $"api/user/memory?shard={Uri.EscapeDataString(Options.Shard)}" + (path.Length > 0 ? $"&path={Uri.EscapeDataString(path)}" : "");
         var (status, body) = await api.GetAsync(url, ct);
         ScreepsApiClient.EnsureSuccess(status, body);
         return new { data = DecodeMemory(body?["data"]), tick = body?["tick"] };
@@ -116,14 +116,14 @@ public sealed class ScreepsService
             throw new ArgumentException("path is required (an empty path would overwrite all of Memory)");
         var value = JsonNode.Parse(jsonValue); // validates, like JSON.parse in the original
         // The API takes the value as JSON (not a pre-stringified string, as the original sent).
-        var (status, body) = await api.PostAsync("api/user/memory", new { path, value, shard = Options.DefaultShard }, ct);
+        var (status, body) = await api.PostAsync("api/user/memory", new { path, value, shard = Options.Shard }, ct);
         ScreepsApiClient.EnsureSuccess(status, body);
         return new { success = status == HttpStatusCode.OK, result = body };
     }
 
     public async Task<JsonNode?> GetRoomTerrainAsync(string room, bool encoded = false, string? shard = null, CancellationToken ct = default)
     {
-        var url = $"api/game/room-terrain?room={Uri.EscapeDataString(room)}&shard={Uri.EscapeDataString(shard ?? Options.DefaultShard)}{(encoded ? "&encoded=1" : "")}";
+        var url = $"api/game/room-terrain?room={Uri.EscapeDataString(room)}&shard={Uri.EscapeDataString(shard ?? Options.Shard)}{(encoded ? "&encoded=1" : "")}";
         var (status, body) = await api.GetAsync(url, ct);
         ScreepsApiClient.EnsureSuccess(status, body);
         return body;
@@ -132,7 +132,7 @@ public sealed class ScreepsService
     public async Task<JsonNode?> GetRoomStatusAsync(string room, string? shard = null, CancellationToken ct = default)
     {
         var (status, body) = await api.GetAsync(
-            $"api/game/room-status?room={Uri.EscapeDataString(room)}&shard={Uri.EscapeDataString(shard ?? Options.DefaultShard)}", ct);
+            $"api/game/room-status?room={Uri.EscapeDataString(room)}&shard={Uri.EscapeDataString(shard ?? Options.Shard)}", ct);
         ScreepsApiClient.EnsureSuccess(status, body);
         return body;
     }
@@ -165,7 +165,7 @@ public sealed class ScreepsService
 
     public async Task<object> GetGameTimeAsync(string? shard = null, CancellationToken ct = default)
     {
-        shard ??= Options.DefaultShard;
+        shard ??= Options.Shard;
         var (status, body) = await api.GetAsync($"api/game/time?shard={Uri.EscapeDataString(shard)}", ct);
         if (body?["error"]?.ToString() == "invalid shard")
             return new

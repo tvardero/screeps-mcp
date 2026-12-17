@@ -1,28 +1,23 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 
 namespace ScreepsMcp.Screeps;
 
 public static class ServiceCollectionExtensions
 {
-    public static IServiceCollection AddScreeps(this IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration configuration)
+    /// <summary>Binds <see cref="ScreepsOptions"/> from the given configuration (expects the SCREEPS_ env source to be added).</summary>
+    public static IServiceCollection AddScreeps(this IServiceCollection services, IConfiguration configuration)
     {
-        services.Configure<ScreepsOptions>(o =>
-        {
-            // Same env var names as the original Node.js server.
-            string Env(string n, string d = "") => Environment.GetEnvironmentVariable(n) is { Length: > 0 } v ? v : d;
-            o.Token = Env("SCREEPS_TOKEN");
-            o.Email = Env("SCREEPS_EMAIL");
-            o.Password = Env("SCREEPS_PASSWORD");
-            o.Server = Env("SCREEPS_SERVER", o.Server).TrimEnd('/');
-            o.Branch = Env("SCREEPS_BRANCH", o.Branch);
-            o.DefaultShard = Env("SCREEPS_SHARD", o.DefaultShard);
-        });
+        services.AddOptions<ScreepsOptions>()
+            .Bind(configuration)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
         services.AddSingleton<ConsoleBuffer>();
         services.AddHttpClient<ScreepsApiClient>((sp, http) =>
         {
             var o = sp.GetRequiredService<IOptions<ScreepsOptions>>().Value;
-            http.BaseAddress = new Uri(o.Server + "/");
+            http.BaseAddress = new Uri(o.Server.TrimEnd('/') + "/");
         });
         services.AddSingleton<ScreepsConsoleSocket>();
         services.AddHostedService(sp => sp.GetRequiredService<ScreepsConsoleSocket>());
