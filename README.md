@@ -29,4 +29,4 @@ Notes:
 
     dotnet test --solution ScreepsMcp.slnx
 
-xUnit v3 on Microsoft.Testing.Platform (pinned in `global.json`). Integration tests run the HTTP host in memory and the stdio host as a child process against a fake Screeps server; unit tests cover behavior. A GitHub Actions workflow runs them on every push to `main`.
+xUnit v3 on Microsoft.Testing.Platform (pinned in `global.json`). Integration tests run the HTTP host in memory and the stdio host as a child process against a fake Screeps server; unit tests cover behavior. A GitHub Actions workflow runs them on every push to `main`, annotates failures, writes a job summary and uploads a TRX file.

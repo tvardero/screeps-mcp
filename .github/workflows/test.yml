@@ -16,4 +16,12 @@ jobs:
 
       - run: dotnet build --configuration Release
 
-      - run: dotnet test --solution ScreepsMcp.slnx --configuration Release --no-build
+      # --report-gh: annotations for failed tests and a job summary; --report-xunit-trx: TRX file for the artifact.
+      - run: dotnet test --solution ScreepsMcp.slnx --configuration Release --no-build --report-gh --report-xunit-trx --report-xunit-trx-filename test-results.trx
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: TestResults/*.trx
+          if-no-files-found: warn
