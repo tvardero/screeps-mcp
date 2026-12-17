@@ -37,6 +37,10 @@ public static class Endpoints
             g.MapPost("/memory", async (SetMemoryRequest r, ScreepsService s, CancellationToken ct) =>
                 Results.Ok(await s.SetMemoryAsync(r.Path, r.Value, ct)));
 
+            g.MapGet("/user", async (ScreepsService s, CancellationToken ct) => Results.Ok(await s.GetUserInfoAsync(ct)));
+            g.MapGet("/game-time", async (string? shard, ScreepsService s, CancellationToken ct) =>
+                Results.Ok(await s.GetGameTimeAsync(shard, ct)));
+
             var rooms = g.MapGroup("/rooms");
             rooms.MapGet("/{room}/terrain", async (string room, bool? encoded, string? shard, ScreepsService s, CancellationToken ct) =>
                 Results.Json(await s.GetRoomTerrainAsync(room, encoded ?? false, shard, ct)));
@@ -44,10 +48,6 @@ public static class Endpoints
                 Results.Json(await s.GetRoomStatusAsync(room, shard, ct)));
             rooms.MapGet("/{room}/objects", async (string room, ScreepsService s, CancellationToken ct) =>
                 Results.Ok(await s.GetRoomObjectsAsync(room, ct)));
-
-            g.MapGet("/user", async (ScreepsService s, CancellationToken ct) => Results.Ok(await s.GetUserInfoAsync(ct)));
-            g.MapGet("/game-time", async (string? shard, ScreepsService s, CancellationToken ct) =>
-                Results.Ok(await s.GetGameTimeAsync(shard, ct)));
 
             var diagnostics = g.MapGroup("/diagnostics");
             diagnostics.MapGet("/performance", async (ScreepsService s, CancellationToken ct) => Results.Ok(await s.AnalyzePerformanceAsync(ct)));
