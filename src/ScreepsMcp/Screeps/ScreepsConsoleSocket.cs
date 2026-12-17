@@ -7,8 +7,9 @@ namespace ScreepsMcp.Screeps;
 
 /// <summary>
 /// Background WebSocket connection feeding <see cref="ConsoleBuffer"/> (replaces websocket-manager.js / screeps-api).
-/// GUESS: protocol implemented from memory of the Screeps socket protocol (`auth &lt;token&gt;`, `subscribe user:&lt;id&gt;/console`,
-/// JSON array frames) and not verified against a live server.
+/// Protocol verified against screepers/node-screeps-api (ScreepsSocketClient.ts): wss://host/socket/websocket,
+/// `auth &lt;token&gt;` -> `auth ok &lt;token&gt;`, `subscribe user:&lt;id&gt;/console`, JSON array frames, optional `gz:` zlib frames.
+/// Not yet run against a live server.
 /// </summary>
 public sealed class ScreepsConsoleSocket(
     ScreepsApiClient api,
@@ -19,9 +20,9 @@ public sealed class ScreepsConsoleSocket(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var o = options.Value;
-        if (o.Token.Length == 0)
+        if (!api.HasCredentials)
         {
-            logger.LogWarning("No SCREEPS_TOKEN provided - WebSocket disabled; console logs will not be available");
+            logger.LogWarning("No credentials provided - WebSocket disabled; console logs will not be available");
             return;
         }
 
@@ -56,7 +57,7 @@ public sealed class ScreepsConsoleSocket(
 
         using var ws = new ClientWebSocket();
         await ws.ConnectAsync(wsUri, ct);
-        await SendAsync(ws, $"auth {o.Token}", ct);
+        await SendAsync(ws, $"auth {api.CurrentToken}", ct);
 
         var subscribed = false;
         while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
@@ -75,7 +76,7 @@ public sealed class ScreepsConsoleSocket(
             {
                 throw new InvalidOperationException("Screeps WebSocket authentication failed");
             }
-            else if (msg.StartsWith('['))
+            else if (msg.StartsWith('[') || msg.StartsWith("gz:", StringComparison.Ordinal))
             {
                 HandleFrame(msg);
             }
@@ -86,6 +87,13 @@ public sealed class ScreepsConsoleSocket(
     {
         try
         {
+            if (frame.StartsWith("gz:", StringComparison.Ordinal))
+            {
+                using var z = new System.IO.Compression.ZLibStream(
+                    new MemoryStream(Convert.FromBase64String(frame[3..])), System.IO.Compression.CompressionMode.Decompress);
+                using var rd = new StreamReader(z, Encoding.UTF8);
+                frame = rd.ReadToEnd();
+            }
             if (JsonNode.Parse(frame) is not JsonArray { Count: >= 2 } arr) return;
             if (arr[0]?.GetValue<string>() is not { } channel || !channel.EndsWith("/console", StringComparison.Ordinal)) return;
             var messages = arr[1]?["messages"];
