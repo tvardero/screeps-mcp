@@ -1,5 +1,7 @@
 # Screeps MCP (C#)
 
+> **Disclaimer:** 100% of the code in this repository was written by Claude (AI), directed by the repository owner.
+
 .NET 11 rewrite of [azcoigreach/screeps-mcp](https://github.com/azcoigreach/screeps-mcp) using the official ModelContextProtocol C# SDK.
 
 | Project | Purpose |
@@ -22,3 +24,9 @@ Notes:
 - `SCREEPS_SHARD` (default `shard0`) is used when a tool call omits `shard`.
 - Console logs, command results and CPU samples come over the WebSocket; without a token they are unavailable.
 - Rate limits: a 429 with `x-ratelimit-*` headers (endpoint limit) is reported with its reset time; the global limit is retried briefly.
+
+## Tests
+
+    dotnet test --solution ScreepsMcp.slnx
+
+xUnit v3 on Microsoft.Testing.Platform (pinned in `global.json`). Integration tests run the HTTP host in memory and the stdio host as a child process against a fake Screeps server; unit tests cover behavior. A GitHub Actions workflow runs them on every push to `main`.

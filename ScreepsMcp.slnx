@@ -4,4 +4,7 @@
     <Project Path="src/ScreepsMcp.Http/ScreepsMcp.Http.csproj" />
     <Project Path="src/ScreepsMcp.Stdio/ScreepsMcp.Stdio.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ScreepsMcp.Tests/ScreepsMcp.Tests.csproj" />
+  </Folder>
 </Solution>
