@@ -18,7 +18,7 @@ public sealed class ScreepsTools
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
-    private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
+    private static string Ser(object? o) => JsonSerializer.Serialize(o, Json);
 
     [McpServerTool(Name = "upload_code"), Description("Upload code to Screeps server. Uploads main.js to the specified branch.")]
     public async Task<string> UploadCode(
