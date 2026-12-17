@@ -38,7 +38,12 @@ public sealed class ConsoleBuffer
 
     public (JsonNode?[] Logs, JsonNode?[] Results) Snapshot()
     {
-        lock (_gate) return ([.. _logs.Select(l => l?.DeepClone())], [.. _results.Select(r => r?.DeepClone())]);
+        lock (_gate)
+        {
+            var logs = _logs.Select(l => l?.DeepClone()).ToArray();
+            var results = _results.Select(r => r?.DeepClone()).ToArray();
+            return (logs, results);
+        }
     }
 
     public int Clear()
