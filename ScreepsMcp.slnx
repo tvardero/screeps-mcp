@@ -1,5 +1,7 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/ScreepsMcp/ScreepsMcp.csproj" />
+    <Project Path="src/ScreepsMcp.Core/ScreepsMcp.Core.csproj" />
+    <Project Path="src/ScreepsMcp.Http/ScreepsMcp.Http.csproj" />
+    <Project Path="src/ScreepsMcp.Stdio/ScreepsMcp.Stdio.csproj" />
   </Folder>
 </Solution>

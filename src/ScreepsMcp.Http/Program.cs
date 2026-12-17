@@ -1,17 +1,10 @@
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
+using ScreepsMcp;
 using Microsoft.Extensions.Options;
 using ScreepsMcp.Screeps;
 
-var builder = Host.CreateApplicationBuilder(args);
+var builder = WebApplication.CreateBuilder(args);
 
 builder.Configuration.AddEnvironmentVariables("SCREEPS_");
-
-// stdout carries the MCP protocol; all logs go to stderr.
-builder.Logging.ClearProviders();
-builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
 
 builder.Services.AddOptionsWithValidateOnStart<ScreepsOptions>()
     .Bind(builder.Configuration)
@@ -26,7 +19,12 @@ builder.Services.AddSingleton<ScreepsConsoleSocket>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ScreepsConsoleSocket>());
 builder.Services.AddTransient<ScreepsService>();
 builder.Services.AddMcpServer()
-    .WithStdioServerTransport()
-    .WithToolsFromAssembly();
+    .WithHttpTransport(o => o.SessionMode = ModelContextProtocol.AspNetCore.HttpServerSessionMode.Stateless)
+    .WithTools<ScreepsTools>();
 
-builder.Build().Run();
+var app = builder.Build();
+
+app.MapMcp("/mcp");
+app.MapScreepsEndpoints();
+
+app.Run();
