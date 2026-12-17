@@ -6,8 +6,17 @@ using Microsoft.Extensions.Options;
 namespace ScreepsMcp.Screeps;
 
 /// <summary>Thin wrapper over the Screeps HTTP API (mirrors the axios calls in the original index.js).</summary>
-public sealed class ScreepsApiClient(HttpClient http, IOptions<ScreepsOptions> options)
+public sealed class ScreepsApiClient
 {
+    private readonly HttpClient http;
+    private readonly IOptions<ScreepsOptions> options;
+
+    public ScreepsApiClient(HttpClient http, IOptions<ScreepsOptions> options)
+    {
+        this.http = http;
+        this.options = options;
+    }
+
     public ScreepsOptions Options => options.Value;
 
     private string? _signedInToken;

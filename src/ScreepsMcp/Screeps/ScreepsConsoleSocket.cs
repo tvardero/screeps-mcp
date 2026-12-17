@@ -11,12 +11,25 @@ namespace ScreepsMcp.Screeps;
 /// `auth &lt;token&gt;` -> `auth ok &lt;token&gt;`, `subscribe user:&lt;id&gt;/console`, JSON array frames, optional `gz:` zlib frames.
 /// Not yet run against a live server.
 /// </summary>
-public sealed class ScreepsConsoleSocket(
-    ScreepsApiClient api,
-    ConsoleBuffer buffer,
-    IOptions<ScreepsOptions> options,
-    ILogger<ScreepsConsoleSocket> logger) : BackgroundService
+public sealed class ScreepsConsoleSocket : BackgroundService
 {
+    private readonly ScreepsApiClient api;
+    private readonly ConsoleBuffer buffer;
+    private readonly IOptions<ScreepsOptions> options;
+    private readonly ILogger<ScreepsConsoleSocket> logger;
+
+    public ScreepsConsoleSocket(
+        ScreepsApiClient api,
+        ConsoleBuffer buffer,
+        IOptions<ScreepsOptions> options,
+        ILogger<ScreepsConsoleSocket> logger)
+    {
+        this.api = api;
+        this.buffer = buffer;
+        this.options = options;
+        this.logger = logger;
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var o = options.Value;

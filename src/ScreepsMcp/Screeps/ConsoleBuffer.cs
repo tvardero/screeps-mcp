@@ -4,8 +4,15 @@ using Microsoft.Extensions.Options;
 namespace ScreepsMcp.Screeps;
 
 /// <summary>Ring buffers for console log lines and command results (original keeps the last 200).</summary>
-public sealed class ConsoleBuffer(IOptions<ScreepsOptions> options)
+public sealed class ConsoleBuffer
 {
+    private readonly IOptions<ScreepsOptions> options;
+
+    public ConsoleBuffer(IOptions<ScreepsOptions> options)
+    {
+        this.options = options;
+    }
+
     private readonly object _gate = new();
     private readonly List<JsonNode?> _logs = [];
     private readonly List<JsonNode?> _results = [];
