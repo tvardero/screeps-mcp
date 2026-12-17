@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using ScreepsMcp.Screeps;
 
@@ -20,13 +21,16 @@ public sealed class ScreepsTools
 
     private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
 
-    /// <summary>Runs a tool body; errors are returned as JSON (original also returned isError).</summary>
+    /// <summary>
+    /// The SDK returns a generic "An error occurred invoking ..." for non-McpException failures, so the real
+    /// message (for example "No authentication provided") is surfaced by rethrowing as McpException.
+    /// </summary>
     private static async Task<string> Run(Func<Task<object>> body)
     {
         try { return Ser(await body()); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException and not McpException)
         {
-            throw new ModelContextProtocol.McpException(Ser(new { error = ex.Message }));
+            throw new McpException(ex.Message, ex);
         }
     }
 
