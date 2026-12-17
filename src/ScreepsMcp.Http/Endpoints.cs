@@ -1,7 +1,7 @@
 using ModelContextProtocol;
-using ScreepsMcp.Screeps;
+using tvardero.ScreepsMcp.Screeps;
 
-namespace ScreepsMcp;
+namespace tvardero.ScreepsMcp;
 
 public sealed record UploadCodeRequest(string? MainJsPath, string? Directory, string? Branch);
 

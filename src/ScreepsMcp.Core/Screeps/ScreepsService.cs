@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using ModelContextProtocol;
 
-namespace ScreepsMcp.Screeps;
+namespace tvardero.ScreepsMcp.Screeps;
 
 /// <summary>Screeps operations exposed as MCP tools (and REST endpoints on the HTTP branch).</summary>
 public sealed class ScreepsService

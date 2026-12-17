@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 
-namespace ScreepsMcp.Screeps;
+namespace tvardero.ScreepsMcp.Screeps;
 
 /// <summary>Bound from environment variables with the SCREEPS_ prefix (SCREEPS_TOKEN, SCREEPS_SERVER, ...).</summary>
 public sealed class ScreepsOptions

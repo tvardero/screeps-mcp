@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol;
 
-namespace ScreepsMcp.Screeps;
+namespace tvardero.ScreepsMcp.Screeps;
 
 /// <summary>
 /// Thin wrapper over the Screeps HTTP API. Handles auth headers, token refresh (x-token response header)

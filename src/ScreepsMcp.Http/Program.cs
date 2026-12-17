@@ -1,6 +1,6 @@
-using ScreepsMcp;
+using tvardero.ScreepsMcp;
 using Microsoft.Extensions.Options;
-using ScreepsMcp.Screeps;
+using tvardero.ScreepsMcp.Screeps;
 
 var builder = WebApplication.CreateBuilder(args);
 

@@ -1,9 +1,9 @@
 using System.ComponentModel;
 using System.Text.Json;
 using ModelContextProtocol.Server;
-using ScreepsMcp.Screeps;
+using tvardero.ScreepsMcp.Screeps;
 
-namespace ScreepsMcp;
+namespace tvardero.ScreepsMcp;
 
 /// <summary>
 /// MCP tools. Errors the caller can act on are thrown as McpException by the API client and service;

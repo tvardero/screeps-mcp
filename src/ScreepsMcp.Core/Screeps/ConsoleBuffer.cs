@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
 
-namespace ScreepsMcp.Screeps;
+namespace tvardero.ScreepsMcp.Screeps;
 
 /// <summary>Ring buffers for console log lines, command results and runtime errors, plus the latest CPU sample.</summary>
 public sealed class ConsoleBuffer

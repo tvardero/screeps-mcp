@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
 
-namespace ScreepsMcp.Screeps;
+namespace tvardero.ScreepsMcp.Screeps;
 
 /// <summary>
 /// Background WebSocket connection feeding <see cref="ConsoleBuffer"/> (replaces websocket-manager.js / screeps-api).
