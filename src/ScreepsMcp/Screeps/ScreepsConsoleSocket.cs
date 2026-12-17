@@ -1,0 +1,119 @@
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Options;
+
+namespace ScreepsMcp.Screeps;
+
+/// <summary>
+/// Background WebSocket connection feeding <see cref="ConsoleBuffer"/> (replaces websocket-manager.js / screeps-api).
+/// GUESS: protocol implemented from memory of the Screeps socket protocol (`auth &lt;token&gt;`, `subscribe user:&lt;id&gt;/console`,
+/// JSON array frames) and not verified against a live server.
+/// </summary>
+public sealed class ScreepsConsoleSocket(
+    ScreepsApiClient api,
+    ConsoleBuffer buffer,
+    IOptions<ScreepsOptions> options,
+    ILogger<ScreepsConsoleSocket> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var o = options.Value;
+        if (o.Token.Length == 0)
+        {
+            logger.LogWarning("No SCREEPS_TOKEN provided - WebSocket disabled; console logs will not be available");
+            return;
+        }
+
+        var delay = TimeSpan.FromSeconds(2);
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await RunOnceAsync(o, stoppingToken);
+                delay = TimeSpan.FromSeconds(2);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            catch (Exception ex)
+            {
+                buffer.Status = "error";
+                logger.LogWarning(ex, "Screeps WebSocket failed; retrying in {Delay}", delay);
+            }
+            buffer.Status = "disconnected";
+            try { await Task.Delay(delay, stoppingToken); } catch (OperationCanceledException) { break; }
+            delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, 60));
+        }
+    }
+
+    private async Task RunOnceAsync(ScreepsOptions o, CancellationToken ct)
+    {
+        var (status, me) = await api.GetAsync("api/auth/me", ct);
+        ScreepsApiClient.EnsureSuccess(status, me);
+        var userId = me?["_id"]?.GetValue<string>() ?? throw new InvalidOperationException("Could not determine user id");
+
+        var server = new Uri(o.Server);
+        var wsUri = new UriBuilder(server) { Scheme = server.Scheme == "https" ? "wss" : "ws", Path = "/socket/websocket" }.Uri;
+
+        using var ws = new ClientWebSocket();
+        await ws.ConnectAsync(wsUri, ct);
+        await SendAsync(ws, $"auth {o.Token}", ct);
+
+        var subscribed = false;
+        while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+        {
+            var msg = await ReceiveAsync(ws, ct);
+            if (msg is null) break;
+
+            if (msg.StartsWith("auth ok", StringComparison.Ordinal) && !subscribed)
+            {
+                await SendAsync(ws, $"subscribe user:{userId}/console", ct);
+                subscribed = true;
+                buffer.Status = "connected";
+                logger.LogInformation("WebSocket connected to Screeps");
+            }
+            else if (msg.StartsWith("auth failed", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Screeps WebSocket authentication failed");
+            }
+            else if (msg.StartsWith('['))
+            {
+                HandleFrame(msg);
+            }
+        }
+    }
+
+    private void HandleFrame(string frame)
+    {
+        try
+        {
+            if (JsonNode.Parse(frame) is not JsonArray { Count: >= 2 } arr) return;
+            if (arr[0]?.GetValue<string>() is not { } channel || !channel.EndsWith("/console", StringComparison.Ordinal)) return;
+            var messages = arr[1]?["messages"];
+            if (messages is null) return;
+            buffer.Add(
+                messages["log"] is JsonArray l ? l : [],
+                messages["results"] is JsonArray r ? r : []);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Error processing console message");
+        }
+    }
+
+    private static Task SendAsync(ClientWebSocket ws, string text, CancellationToken ct) =>
+        ws.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, ct);
+
+    private static async Task<string?> ReceiveAsync(ClientWebSocket ws, CancellationToken ct)
+    {
+        var buf = new byte[16 * 1024];
+        using var ms = new MemoryStream();
+        WebSocketReceiveResult r;
+        do
+        {
+            r = await ws.ReceiveAsync(buf, ct);
+            if (r.MessageType == WebSocketMessageType.Close) return null;
+            ms.Write(buf, 0, r.Count);
+        } while (!r.EndOfMessage);
+        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+    }
+}
