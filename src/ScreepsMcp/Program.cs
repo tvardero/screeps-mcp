@@ -1,3 +1,4 @@
+using ScreepsMcp;
 using Microsoft.Extensions.Options;
 using ScreepsMcp.Screeps;
 
