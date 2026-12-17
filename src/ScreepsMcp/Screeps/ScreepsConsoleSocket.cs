@@ -8,7 +8,7 @@ namespace ScreepsMcp.Screeps;
 /// <summary>
 /// Background WebSocket connection feeding <see cref="ConsoleBuffer"/> (replaces websocket-manager.js / screeps-api).
 /// Protocol verified against screepers/node-screeps-api (ScreepsSocketClient.ts): wss://host/socket/websocket,
-/// `auth &lt;token&gt;` -> `auth ok &lt;token&gt;`, `subscribe user:&lt;id&gt;/console`, JSON array frames, optional `gz:` zlib frames.
+/// `auth &lt;token&gt;` -> `auth ok &lt;token&gt;`, `subscribe user:&lt;id&gt;/console` and `/cpu`, JSON array frames, optional `gz:` zlib frames.
 /// Not yet run against a live server.
 /// </summary>
 public sealed class ScreepsConsoleSocket : BackgroundService
@@ -81,6 +81,7 @@ public sealed class ScreepsConsoleSocket : BackgroundService
             if (msg.StartsWith("auth ok", StringComparison.Ordinal) && !subscribed)
             {
                 await SendAsync(ws, $"subscribe user:{userId}/console", ct);
+                await SendAsync(ws, $"subscribe user:{userId}/cpu", ct);
                 subscribed = true;
                 buffer.Status = "connected";
                 logger.LogInformation("WebSocket connected to Screeps");
@@ -108,12 +109,21 @@ public sealed class ScreepsConsoleSocket : BackgroundService
                 frame = rd.ReadToEnd();
             }
             if (JsonNode.Parse(frame) is not JsonArray { Count: >= 2 } arr) return;
-            if (arr[0]?.GetValue<string>() is not { } channel || !channel.EndsWith("/console", StringComparison.Ordinal)) return;
-            var messages = arr[1]?["messages"];
-            if (messages is null) return;
-            buffer.Add(
-                messages["log"] is JsonArray l ? l : [],
-                messages["results"] is JsonArray r ? r : []);
+            if (arr[0]?.GetValue<string>() is not { } channel) return;
+            var data = arr[1];
+            if (channel.EndsWith("/console", StringComparison.Ordinal))
+            {
+                var messages = data?["messages"];
+                buffer.Add(
+                    messages?["log"] is JsonArray l ? l : [],
+                    messages?["results"] is JsonArray r ? r : []);
+                if (data?["error"]?.ToString() is { Length: > 0 } error) buffer.AddError(error);
+            }
+            else if (channel.EndsWith("/cpu", StringComparison.Ordinal)
+                && data?["cpu"] is JsonValue cpu && data["memory"] is JsonValue memory)
+            {
+                buffer.SetCpu(cpu.GetValue<double>(), memory.GetValue<double>());
+            }
         }
         catch (Exception ex)
         {
