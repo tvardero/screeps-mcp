@@ -7,8 +7,17 @@ using System.Text.Json.Nodes;
 namespace ScreepsMcp.Screeps;
 
 /// <summary>The 13 operations of the original server. Results are plain objects serialized by callers.</summary>
-public sealed class ScreepsService(ScreepsApiClient api, ConsoleBuffer buffer)
+public sealed class ScreepsService
 {
+    private readonly ScreepsApiClient api;
+    private readonly ConsoleBuffer buffer;
+
+    public ScreepsService(ScreepsApiClient api, ConsoleBuffer buffer)
+    {
+        this.api = api;
+        this.buffer = buffer;
+    }
+
     private ScreepsOptions Options => api.Options;
 
     public async Task<object> UploadCodeAsync(string mainJsPath, string? branch, CancellationToken ct = default)

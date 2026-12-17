@@ -7,8 +7,15 @@ namespace ScreepsMcp.Tools;
 
 /// <summary>MCP tools; names and parameters match the original server (snake_case tool names, camelCase params).</summary>
 [McpServerToolType]
-public sealed class ScreepsTools(ScreepsService screeps)
+public sealed class ScreepsTools
 {
+    private readonly ScreepsService screeps;
+
+    public ScreepsTools(ScreepsService screeps)
+    {
+        this.screeps = screeps;
+    }
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     private static string Ser(object o) => JsonSerializer.Serialize(o, Json);
