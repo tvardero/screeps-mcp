@@ -3,6 +3,8 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using ModelContextProtocol;
 
 namespace ScreepsMcp.Screeps;
 
@@ -22,6 +24,8 @@ public sealed class ScreepsService
 
     public async Task<object> UploadCodeAsync(string mainJsPath, string? branch, CancellationToken ct = default)
     {
+        if (!File.Exists(mainJsPath))
+            throw new McpException($"File not found: {mainJsPath}");
         var content = await File.ReadAllTextAsync(mainJsPath, ct);
         var (status, body) = await api.PostAsync("api/user/code",
             new { branch = string.IsNullOrEmpty(branch) ? Options.Branch : branch, modules = new { main = content } }, ct);
@@ -113,16 +117,27 @@ public sealed class ScreepsService
     public async Task<object> SetMemoryAsync(string path, string jsonValue, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(path))
-            throw new ArgumentException("path is required (an empty path would overwrite all of Memory)");
-        var value = JsonNode.Parse(jsonValue); // validates, like JSON.parse in the original
+            throw new McpException("path is required (an empty path would overwrite all of Memory)");
+        JsonNode? value;
+        try { value = JsonNode.Parse(jsonValue); } // validates, like JSON.parse in the original
+        catch (JsonException ex) { throw new McpException($"value is not valid JSON: {ex.Message}"); }
         // The API takes the value as JSON (not a pre-stringified string, as the original sent).
         var (status, body) = await api.PostAsync("api/user/memory", new { path, value, shard = Options.Shard }, ct);
         ScreepsApiClient.EnsureSuccess(status, body);
         return new { success = status == HttpStatusCode.OK, result = body };
     }
 
+    private static readonly Regex RoomNamePattern = new(@"^[WE]\d+[NS]\d+$", RegexOptions.Compiled);
+
+    private static void ValidateRoomName(string room)
+    {
+        if (!RoomNamePattern.IsMatch(room))
+            throw new McpException($"Invalid room name '{room}'. Expected a name like 'W1N1'.");
+    }
+
     public async Task<JsonNode?> GetRoomTerrainAsync(string room, bool encoded = false, string? shard = null, CancellationToken ct = default)
     {
+        ValidateRoomName(room);
         var url = $"api/game/room-terrain?room={Uri.EscapeDataString(room)}&shard={Uri.EscapeDataString(shard ?? Options.Shard)}{(encoded ? "&encoded=1" : "")}";
         var (status, body) = await api.GetAsync(url, ct);
         ScreepsApiClient.EnsureSuccess(status, body);
@@ -131,6 +146,7 @@ public sealed class ScreepsService
 
     public async Task<JsonNode?> GetRoomStatusAsync(string room, string? shard = null, CancellationToken ct = default)
     {
+        ValidateRoomName(room);
         var (status, body) = await api.GetAsync(
             $"api/game/room-status?room={Uri.EscapeDataString(room)}&shard={Uri.EscapeDataString(shard ?? Options.Shard)}", ct);
         ScreepsApiClient.EnsureSuccess(status, body);
@@ -180,6 +196,7 @@ public sealed class ScreepsService
 
     public Task<ExecResult> GetRoomObjectsAsync(string room, CancellationToken ct = default)
     {
+        ValidateRoomName(room);
         var r = JsonSerializer.Serialize(room); // safe JS string literal (original interpolated raw)
         var cmd = $$"""
             JSON.stringify({
