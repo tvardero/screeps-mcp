@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
+using ModelContextProtocol;
 
 namespace ScreepsMcp.Screeps;
 
@@ -30,7 +31,7 @@ public sealed class ScreepsApiClient
     private async Task EnsureCredentialsAsync(CancellationToken ct)
     {
         if (!HasCredentials)
-            throw new InvalidOperationException(
+            throw new McpException(
                 "No authentication provided. Set SCREEPS_TOKEN or SCREEPS_EMAIL/SCREEPS_PASSWORD environment variables.");
         if (Options.Token.Length == 0 && _signedInToken is null)
         {
@@ -40,7 +41,7 @@ public sealed class ScreepsApiClient
             var body = await ReadBodyAsync(res, ct);
             EnsureSuccess(res.StatusCode, body);
             _signedInToken = body?["token"]?.GetValue<string>()
-                ?? throw new InvalidOperationException("Sign-in did not return a token");
+                ?? throw new McpException("Sign-in did not return a token");
         }
     }
 
@@ -80,6 +81,6 @@ public sealed class ScreepsApiClient
     public static void EnsureSuccess(HttpStatusCode status, JsonNode? body)
     {
         if ((int)status is >= 200 and < 300) return;
-        throw new HttpRequestException($"Screeps API returned {(int)status} {status}: {body?.ToJsonString()}", null, status);
+        throw new McpException($"Screeps API returned {(int)status} {status}: {body?.ToJsonString()}");
     }
 }
