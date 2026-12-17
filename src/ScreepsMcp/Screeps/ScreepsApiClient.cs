@@ -10,27 +10,53 @@ public sealed class ScreepsApiClient(HttpClient http, IOptions<ScreepsOptions> o
 {
     public ScreepsOptions Options => options.Value;
 
+    private string? _signedInToken;
+
     public bool HasCredentials =>
         Options.Token.Length > 0 || (Options.Email.Length > 0 && Options.Password.Length > 0);
 
-    private void EnsureCredentials()
+    /// <summary>Token used for HTTP and WebSocket auth (API token, or one obtained via POST /api/auth/signin).</summary>
+    public string? CurrentToken => Options.Token.Length > 0 ? Options.Token : _signedInToken;
+
+    private async Task EnsureCredentialsAsync(CancellationToken ct)
     {
         if (!HasCredentials)
             throw new InvalidOperationException(
                 "No authentication provided. Set SCREEPS_TOKEN or SCREEPS_EMAIL/SCREEPS_PASSWORD environment variables.");
+        if (Options.Token.Length == 0 && _signedInToken is null)
+        {
+            // Screeps API: token-based. Password users obtain a token via /api/auth/signin (private servers).
+            using var res = await http.PostAsJsonAsync("api/auth/signin",
+                new { email = Options.Email, password = Options.Password }, ct);
+            var body = await ReadBodyAsync(res, ct);
+            EnsureSuccess(res.StatusCode, body);
+            _signedInToken = body?["token"]?.GetValue<string>()
+                ?? throw new InvalidOperationException("Sign-in did not return a token");
+        }
+    }
+
+    private HttpRequestMessage Build(HttpMethod method, string url, HttpContent? content = null)
+    {
+        var req = new HttpRequestMessage(method, url) { Content = content };
+        if (CurrentToken is { } t)
+        {
+            req.Headers.Add("X-Token", t);
+            req.Headers.Add("X-Username", t); // node-screeps-api sends the token in both headers
+        }
+        return req;
     }
 
     public async Task<(HttpStatusCode Status, JsonNode? Body)> GetAsync(string url, CancellationToken ct = default)
     {
-        EnsureCredentials();
-        using var res = await http.GetAsync(url, ct);
+        await EnsureCredentialsAsync(ct);
+        using var res = await http.SendAsync(Build(HttpMethod.Get, url), ct);
         return (res.StatusCode, await ReadBodyAsync(res, ct));
     }
 
     public async Task<(HttpStatusCode Status, JsonNode? Body)> PostAsync(string url, object payload, CancellationToken ct = default)
     {
-        EnsureCredentials();
-        using var res = await http.PostAsJsonAsync(url, payload, ct);
+        await EnsureCredentialsAsync(ct);
+        using var res = await http.SendAsync(Build(HttpMethod.Post, url, JsonContent.Create(payload)), ct);
         return (res.StatusCode, await ReadBodyAsync(res, ct));
     }
 

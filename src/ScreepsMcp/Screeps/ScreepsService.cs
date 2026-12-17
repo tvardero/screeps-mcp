@@ -68,7 +68,7 @@ public sealed class ScreepsService(ScreepsApiClient api, ConsoleBuffer buffer)
 
     public async Task<ExecResult> ExecuteCommandAsync(string command, CancellationToken ct = default)
     {
-        var (status, body) = await api.PostAsync("api/user/console", new { expression = command }, ct);
+        var (status, body) = await api.PostAsync("api/user/console", new { expression = command, shard = Options.DefaultShard }, ct);
         if (status == HttpStatusCode.NotFound)
             return new ExecResult(false, null, command,
                 "Console command endpoint not available. Your bot may need to be active in-game.", null);
@@ -81,20 +81,20 @@ public sealed class ScreepsService(ScreepsApiClient api, ConsoleBuffer buffer)
 
     public async Task<object> GetMemoryAsync(string path = "", CancellationToken ct = default)
     {
-        var url = path.Length > 0 ? $"api/user/memory?path={Uri.EscapeDataString(path)}" : "api/user/memory";
+        var url = $"api/user/memory?shard={Uri.EscapeDataString(Options.DefaultShard)}" + (path.Length > 0 ? $"&path={Uri.EscapeDataString(path)}" : "");
         var (status, body) = await api.GetAsync(url, ct);
         ScreepsApiClient.EnsureSuccess(status, body);
         return new { data = DecodeMemory(body?["data"]), tick = body?["tick"] };
     }
 
-    /// <summary>GUESS: the live API returns memory as "gz:&lt;base64 gzip&gt;"; the original only JSON.parses. Both handled here.</summary>
+    /// <summary>Memory comes back as a JSON string, or "gz:&lt;base64 zlib&gt;" (zlib/inflate, per node-screeps-api).</summary>
     private static JsonNode? DecodeMemory(JsonNode? data)
     {
         if (data is null) return null;
         if (data is not JsonValue v || !v.TryGetValue<string>(out var s)) return data.DeepClone();
         if (s.StartsWith("gz:", StringComparison.Ordinal))
         {
-            using var gz = new GZipStream(new MemoryStream(Convert.FromBase64String(s[3..])), CompressionMode.Decompress);
+            using var gz = new ZLibStream(new MemoryStream(Convert.FromBase64String(s[3..])), CompressionMode.Decompress);
             using var reader = new StreamReader(gz, Encoding.UTF8);
             s = reader.ReadToEnd();
         }
@@ -103,9 +103,11 @@ public sealed class ScreepsService(ScreepsApiClient api, ConsoleBuffer buffer)
 
     public async Task<object> SetMemoryAsync(string path, string jsonValue, CancellationToken ct = default)
     {
+        if (string.IsNullOrEmpty(path))
+            throw new ArgumentException("path is required (an empty path would overwrite all of Memory)");
         var value = JsonNode.Parse(jsonValue); // validates, like JSON.parse in the original
-        var (status, body) = await api.PostAsync("api/user/memory",
-            new { path, value = value?.ToJsonString() ?? "null" }, ct);
+        // The API takes the value as JSON (not a pre-stringified string, as the original sent).
+        var (status, body) = await api.PostAsync("api/user/memory", new { path, value, shard = Options.DefaultShard }, ct);
         ScreepsApiClient.EnsureSuccess(status, body);
         return new { success = status == HttpStatusCode.OK, result = body };
     }
