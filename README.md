@@ -1,6 +1,6 @@
 # Screeps MCP (C#)
 
-.NET 11 rewrite of azcoigreach/screeps-mcp using the official ModelContextProtocol C# SDK.
+.NET 11 rewrite of [azcoigreach/screeps-mcp](https://github.com/azcoigreach/screeps-mcp) using the official ModelContextProtocol C# SDK.
 
 | Project | Purpose |
 |---|---|
