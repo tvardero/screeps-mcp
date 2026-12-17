@@ -13,15 +13,14 @@ builder.Configuration.AddEnvironmentVariables("SCREEPS_");
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
 
-builder.Services.AddOptions<ScreepsOptions>()
+builder.Services.AddOptionsWithValidateOnStart<ScreepsOptions>()
     .Bind(builder.Configuration)
-    .ValidateDataAnnotations()
-    .ValidateOnStart();
+    .ValidateDataAnnotations();
 builder.Services.AddSingleton<ConsoleBuffer>();
 builder.Services.AddHttpClient<ScreepsApiClient>((sp, http) =>
 {
     var o = sp.GetRequiredService<IOptions<ScreepsOptions>>().Value;
-    http.BaseAddress = new Uri(o.Server.TrimEnd('/') + "/");
+    http.BaseAddress = new Uri(o.Server.EndsWith('/') ? o.Server : o.Server + "/");
 });
 builder.Services.AddSingleton<ScreepsConsoleSocket>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ScreepsConsoleSocket>());

@@ -3,7 +3,7 @@ using System.Text.Json;
 using ModelContextProtocol.Server;
 using ScreepsMcp.Screeps;
 
-namespace ScreepsMcp.Tools;
+namespace ScreepsMcp;
 
 /// <summary>MCP tools; names and parameters match the original server (snake_case tool names, camelCase params).</summary>
 [McpServerToolType]
