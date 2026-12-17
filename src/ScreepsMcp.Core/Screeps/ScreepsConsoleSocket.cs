@@ -18,6 +18,7 @@ public sealed class ScreepsConsoleSocket : BackgroundService
     private readonly IOptions<ScreepsOptions> options;
     private readonly ILogger<ScreepsConsoleSocket> logger;
 
+    /// <summary>Creates the background service.</summary>
     public ScreepsConsoleSocket(
         ScreepsApiClient api,
         ConsoleBuffer buffer,
@@ -30,6 +31,7 @@ public sealed class ScreepsConsoleSocket : BackgroundService
         this.logger = logger;
     }
 
+    /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var o = options.Value;

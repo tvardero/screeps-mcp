@@ -17,6 +17,7 @@ public sealed class ScreepsService
     private readonly ScreepsApiClient api;
     private readonly ConsoleBuffer buffer;
 
+    /// <summary>Creates the service.</summary>
     public ScreepsService(ScreepsApiClient api, ConsoleBuffer buffer)
     {
         this.api = api;
@@ -86,6 +87,7 @@ public sealed class ScreepsService
 
     // ---- Console ----
 
+    /// <summary>Returns buffered console logs and results, optionally clearing the buffer.</summary>
     public object GetConsole(bool clearBuffer = false)
     {
         if (!buffer.Connected)
@@ -111,6 +113,12 @@ public sealed class ScreepsService
         };
     }
 
+    /// <summary>Outcome of a console command.</summary>
+    /// <param name="Success">Whether the command was accepted.</param>
+    /// <param name="Command">The command that was sent.</param>
+    /// <param name="Error">Error message, if any.</param>
+    /// <param name="Note">Extra information, for example when no result arrived in time.</param>
+    /// <param name="Results">Results received over the console socket.</param>
     public sealed record ExecResult(bool Success, string Command, string? Error, string? Note, IReadOnlyList<JsonNode?> Results);
 
     /// <summary>Sends an expression to the console. The result arrives over the WebSocket on the next tick; waits up to waitSeconds for it.</summary>
@@ -139,6 +147,7 @@ public sealed class ScreepsService
 
     // ---- Memory ----
 
+    /// <summary>Reads memory at a path, decoding gzip payloads.</summary>
     public async Task<object> GetMemoryAsync(string path = "", string? shard = null, CancellationToken ct = default)
     {
         var url = $"api/user/memory?shard={ShardOrDefault(shard)}" + (path.Length > 0 ? $"&path={Uri.EscapeDataString(path)}" : "");
@@ -160,6 +169,7 @@ public sealed class ScreepsService
         return JsonNode.Parse(s);
     }
 
+    /// <summary>Writes a JSON value to a memory path.</summary>
     public async Task<object> SetMemoryAsync(string path, string jsonValue, string? shard = null, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(path))
@@ -172,6 +182,7 @@ public sealed class ScreepsService
         return new { success = true, result = body };
     }
 
+    /// <summary>Reads a memory segment (0-99).</summary>
     public async Task<object> GetMemorySegmentAsync(int segment, string? shard = null, CancellationToken ct = default)
     {
         ValidateSegment(segment);
@@ -179,6 +190,7 @@ public sealed class ScreepsService
         return new { segment, data = body?["data"] };
     }
 
+    /// <summary>Writes a memory segment (0-99).</summary>
     public async Task<object> SetMemorySegmentAsync(int segment, string data, string? shard = null, CancellationToken ct = default)
     {
         ValidateSegment(segment);
@@ -194,9 +206,11 @@ public sealed class ScreepsService
 
     // ---- Branches ----
 
+    /// <summary>Lists code branches.</summary>
     public async Task<JsonNode?> ListBranchesAsync(CancellationToken ct = default) =>
         await api.GetJsonAsync("api/user/branches", ct);
 
+    /// <summary>Makes a branch the active world or simulation branch.</summary>
     public async Task<JsonNode?> SetActiveBranchAsync(string branch, string activeName = "activeWorld", CancellationToken ct = default)
     {
         if (activeName is not ("activeWorld" or "activeSim"))
@@ -204,14 +218,17 @@ public sealed class ScreepsService
         return await api.PostJsonAsync("api/user/set-active-branch", new { branch, activeName }, ct);
     }
 
+    /// <summary>Clones a branch under a new name.</summary>
     public async Task<JsonNode?> CloneBranchAsync(string branch, string newName, CancellationToken ct = default) =>
         await api.PostJsonAsync("api/user/clone-branch", new { branch, newName }, ct);
 
+    /// <summary>Deletes a branch.</summary>
     public async Task<JsonNode?> DeleteBranchAsync(string branch, CancellationToken ct = default) =>
         await api.PostJsonAsync("api/user/delete-branch", new { branch }, ct);
 
     // ---- Rooms and world ----
 
+    /// <summary>Gets room terrain, optionally encoded.</summary>
     public async Task<JsonNode?> GetRoomTerrainAsync(string room, bool encoded = false, string? shard = null, CancellationToken ct = default)
     {
         ValidateRoomName(room);
@@ -219,6 +236,7 @@ public sealed class ScreepsService
             $"api/game/room-terrain?room={Uri.EscapeDataString(room)}&shard={ShardOrDefault(shard)}{(encoded ? "&encoded=1" : "")}", ct);
     }
 
+    /// <summary>Gets room status.</summary>
     public async Task<JsonNode?> GetRoomStatusAsync(string room, string? shard = null, CancellationToken ct = default)
     {
         ValidateRoomName(room);
@@ -232,6 +250,7 @@ public sealed class ScreepsService
         return await api.GetJsonAsync($"api/game/room-objects?room={Uri.EscapeDataString(room)}&shard={ShardOrDefault(shard)}", ct);
     }
 
+    /// <summary>Gets a room overview for a stats interval (8, 180 or 1440).</summary>
     public async Task<JsonNode?> GetRoomOverviewAsync(string room, int interval = 8, string? shard = null, CancellationToken ct = default)
     {
         ValidateRoomName(room);
@@ -240,6 +259,7 @@ public sealed class ScreepsService
             $"api/game/room-overview?room={Uri.EscapeDataString(room)}&interval={interval}&shard={ShardOrDefault(shard)}", ct);
     }
 
+    /// <summary>Gets map statistics for a set of rooms.</summary>
     public async Task<JsonNode?> GetMapStatsAsync(string[] rooms, string statName = "owner0", string? shard = null, CancellationToken ct = default)
     {
         if (rooms.Length == 0) throw new McpException("rooms must contain at least one room name.");
@@ -248,12 +268,15 @@ public sealed class ScreepsService
             new { rooms, statName, shard = string.IsNullOrEmpty(shard) ? Options.Shard : shard }, ct);
     }
 
+    /// <summary>Gets the world size.</summary>
     public async Task<JsonNode?> GetWorldSizeAsync(string? shard = null, CancellationToken ct = default) =>
         await api.GetJsonAsync($"api/game/world-size?shard={ShardOrDefault(shard)}", ct);
 
+    /// <summary>Gets shard information.</summary>
     public async Task<JsonNode?> GetShardsInfoAsync(CancellationToken ct = default) =>
         await api.GetJsonAsync("api/game/shards/info", ct);
 
+    /// <summary>Gets the current game tick of a shard.</summary>
     public async Task<object> GetGameTimeAsync(string? shard = null, CancellationToken ct = default)
     {
         var (status, body) = await api.GetAsync($"api/game/time?shard={ShardOrDefault(shard)}", ct);
@@ -265,6 +288,7 @@ public sealed class ScreepsService
 
     // ---- User ----
 
+    /// <summary>Gets profile information of the authenticated user.</summary>
     public async Task<object> GetUserInfoAsync(CancellationToken ct = default)
     {
         var d = await api.GetJsonAsync("api/auth/me", ct) ?? new JsonObject();
@@ -289,12 +313,14 @@ public sealed class ScreepsService
         };
     }
 
+    /// <summary>Gets the user overview for a stats interval.</summary>
     public async Task<JsonNode?> GetUserOverviewAsync(int interval = 8, string statName = "energyControl", CancellationToken ct = default)
     {
         ValidateInterval(interval);
         return await api.GetJsonAsync($"api/user/overview?interval={interval}&statName={Uri.EscapeDataString(statName)}", ct);
     }
 
+    /// <summary>Gets user statistics for a stats interval.</summary>
     public async Task<JsonNode?> GetUserStatsAsync(int interval = 8, CancellationToken ct = default)
     {
         ValidateInterval(interval);
@@ -312,8 +338,13 @@ public sealed class ScreepsService
 
     // ---- Diagnostics ----
 
+    /// <summary>Result of a performance analysis.</summary>
+    /// <param name="Command">The console command that was run.</param>
+    /// <param name="Data">Parsed command output.</param>
+    /// <param name="LastTick">Latest CPU sample, if any.</param>
     public sealed record PerformanceResult(ExecResult Command, JsonNode? Data, object? LastTick);
 
+    /// <summary>Collects CPU and memory figures from the game and the latest CPU sample.</summary>
     public async Task<PerformanceResult> AnalyzePerformanceAsync(CancellationToken ct = default)
     {
         var exec = await ExecuteCommandAsync("""
@@ -339,8 +370,15 @@ public sealed class ScreepsService
             cpu is null ? null : new { cpuUsed = cpu.Cpu, memoryBytes = cpu.Memory, receivedAtUtc = cpu.ReceivedAtUtc });
     }
 
+    /// <summary>Result of scanning console output for errors.</summary>
+    /// <param name="HasErrors">Whether any error was found.</param>
+    /// <param name="ErrorCount">Number of errors found.</param>
+    /// <param name="Errors">The matching log entries.</param>
+    /// <param name="AllLogs">All buffered log entries.</param>
+    /// <param name="Note">Extra information, for example when the socket is not connected.</param>
     public sealed record ErrorCheck(bool HasErrors, int ErrorCount, IReadOnlyList<JsonNode?> Errors, IReadOnlyList<JsonNode?> AllLogs, string? Note);
 
+    /// <summary>Scans buffered console output for errors and exceptions.</summary>
     public ErrorCheck CheckForErrors()
     {
         if (!buffer.Connected)
@@ -359,6 +397,7 @@ public sealed class ScreepsService
         return new ErrorCheck(errors.Count > 0, errors.Count, errors, logs, null);
     }
 
+    /// <summary>Runs diagnostics and returns plain-text recommendations.</summary>
     public async Task<object> TroubleshootBotAsync(CancellationToken ct = default)
     {
         var performanceTask = AnalyzePerformanceAsync(ct);

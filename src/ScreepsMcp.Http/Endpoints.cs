@@ -3,20 +3,46 @@ using tvardero.ScreepsMcp.Screeps;
 
 namespace tvardero.ScreepsMcp;
 
+/// <summary>Body of POST /api/code.</summary>
+/// <param name="MainJsPath">Path to a single main.js file.</param>
+/// <param name="Directory">Directory of .js and .wasm modules to upload.</param>
+/// <param name="Branch">Target branch; the configured branch when omitted.</param>
 public sealed record UploadCodeRequest(string? MainJsPath, string? Directory, string? Branch);
 
+/// <summary>Body of POST /api/console.</summary>
+/// <param name="Command">JavaScript expression to run in the game console.</param>
+/// <param name="Shard">Shard name; the configured shard when omitted.</param>
+/// <param name="WaitSeconds">Seconds to wait for the result.</param>
 public sealed record ExecuteCommandRequest(string Command, string? Shard, int? WaitSeconds);
 
+/// <summary>Body of POST /api/memory.</summary>
+/// <param name="Path">Memory path; must not be empty.</param>
+/// <param name="Value">JSON value to store.</param>
+/// <param name="Shard">Shard name; the configured shard when omitted.</param>
 public sealed record SetMemoryRequest(string Path, string Value, string? Shard);
 
+/// <summary>Body of POST /api/memory/segments/{segment}.</summary>
+/// <param name="Data">Segment contents.</param>
+/// <param name="Shard">Shard name; the configured shard when omitted.</param>
 public sealed record SetMemorySegmentRequest(string Data, string? Shard);
 
+/// <summary>Body of POST /api/branches/active.</summary>
+/// <param name="Branch">Branch to activate.</param>
+/// <param name="ActiveName">Active slot name (activeWorld or activeSim).</param>
 public sealed record SetActiveBranchRequest(string Branch, string? ActiveName);
 
+/// <summary>Body of POST /api/branches/clone.</summary>
+/// <param name="Branch">Branch to clone.</param>
+/// <param name="NewName">Name of the new branch.</param>
 public sealed record CloneBranchRequest(string Branch, string NewName);
 
+/// <summary>Body of POST /api/rooms/map-stats.</summary>
+/// <param name="Rooms">Room names to query.</param>
+/// <param name="StatName">Statistic name, for example owner0.</param>
+/// <param name="Shard">Shard name; the configured shard when omitted.</param>
 public sealed record MapStatsRequest(string[] Rooms, string? StatName, string? Shard);
 
+/// <summary>REST endpoints of the HTTP host.</summary>
 public static class Endpoints
 {
     extension(IEndpointRouteBuilder app)

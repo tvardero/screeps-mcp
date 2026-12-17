@@ -18,14 +18,17 @@ public sealed class ScreepsApiClient
     private readonly IOptions<ScreepsOptions> options;
     private string? token;
 
+    /// <summary>Creates the client over a typed <see cref="HttpClient"/>.</summary>
     public ScreepsApiClient(HttpClient http, IOptions<ScreepsOptions> options)
     {
         this.http = http;
         this.options = options;
     }
 
+    /// <summary>The bound configuration.</summary>
     public ScreepsOptions Options => options.Value;
 
+    /// <summary>Whether a token or an email and password are configured.</summary>
     public bool HasCredentials =>
         Options.Token.Length > 0 || (Options.Email.Length > 0 && Options.Password.Length > 0);
 
@@ -63,9 +66,11 @@ public sealed class ScreepsApiClient
         return req;
     }
 
+    /// <summary>Sends an authenticated GET and returns the status code and parsed JSON body.</summary>
     public Task<(HttpStatusCode Status, JsonNode? Body)> GetAsync(string url, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Get, url, null, ct);
 
+    /// <summary>Sends an authenticated POST with a JSON payload and returns the status code and parsed JSON body.</summary>
     public Task<(HttpStatusCode Status, JsonNode? Body)> PostAsync(string url, object payload, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, url, payload, ct);
 
@@ -124,6 +129,7 @@ public sealed class ScreepsApiClient
         catch (System.Text.Json.JsonException) { return JsonValue.Create(text); }
     }
 
+    /// <summary>Throws <see cref="ModelContextProtocol.McpException"/> when the status is not a success code.</summary>
     public static void EnsureSuccess(HttpStatusCode status, JsonNode? body)
     {
         if ((int)status is >= 200 and < 300) return;
