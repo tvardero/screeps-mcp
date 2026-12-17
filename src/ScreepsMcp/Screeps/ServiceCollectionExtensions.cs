@@ -6,7 +6,7 @@ namespace ScreepsMcp.Screeps;
 
 public static class ServiceCollectionExtensions
 {
-    public static IServiceCollection AddScreeps(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddScreeps(this IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration configuration)
     {
         services.Configure<ScreepsOptions>(o =>
         {

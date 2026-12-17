@@ -1,10 +1,11 @@
 # Screeps MCP (C#)
 
-ASP.NET Core (.NET 11) rewrite of azcoigreach/screeps-mcp using the official ModelContextProtocol C# SDK.
+.NET 11 rewrite of azcoigreach/screeps-mcp using the official ModelContextProtocol C# SDK, over stdio.
 
 Env vars: `SCREEPS_TOKEN` (or `SCREEPS_EMAIL` + `SCREEPS_PASSWORD`), `SCREEPS_SERVER`, `SCREEPS_BRANCH`.
 
-    dotnet run --project src/ScreepsMcp --urls http://localhost:5000
+    dotnet run --project src/ScreepsMcp
 
-- MCP (streamable HTTP): `/mcp`
-- REST minimal APIs (one file per area in `src/ScreepsMcp/Endpoints`): `/health`, `/api/*`
+Example MCP client config:
+
+    { "command": "dotnet", "args": ["run", "--project", "/path/to/src/ScreepsMcp"] }
